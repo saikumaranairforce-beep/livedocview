@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docs Live Concept Demo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f8f9fa;
+            color: #333;
+        }
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-top: 20px;
+        }
+        .panel {
+            background: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            box-sizing: border-box;
+        }
+        h2 { margin-top: 0; color: #1a73e8; }
+        textarea {
+            width: 100%;
+            height: 300px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            padding: 10px;
+            resize: none;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+        .output-doc {
+            height: 300px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+            padding: 15px;
+            overflow-y: auto;
+            background: #fff;
+            box-sizing: border-box;
+        }
+        .controls {
+            margin-bottom: 20px;
+            background: #fff;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        button {
+            background-color: #1a73e8;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover { background-color: #1557b0; }
+        button.recording { background-color: #d93025; }
+        input[type="password"] {
+            padding: 8px;
+            width: 300px;
+            border: 1px solid #dadce0;
+            border-radius: 4px;
+        }
+        .status {
+            font-style: italic;
+            color: #666;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Docs Live Mini-Prototype</h1>
+    <p>Talk naturally to "brain dump" your ideas. When you stop speaking, Gemini will automatically structure, clean, and format your thoughts into a professional document.</p>
+
+    <div class="controls">
+        <label for="apiKey">Gemini API Key: </label>
+        <input type="password" id="apiKey" placeholder="AIzaSy...">
+        <button id="micBtn">Start Brain Dump</button>
+        <div id="status" class="status">Click the button and start speaking...</div>
+    </div>
+
+    <div class="container">
+        <div class="panel">
+            <h2>1. Raw Spoken Transcript</h2>
+            <textarea id="transcript" placeholder="Your streaming thoughts will appear here as you speak..." readonly></textarea>
+        </div>
+
+        <div class="panel">
+            <h2>2. Gemini Formatted Document</h2>
+            <div id="documentOutput" class="output-doc"><span style="color:#aaa;">The structured document will generate here...</span></div>
+        </div>
+    </div>
+
+    <script>
+        // Setup Web Speech API (Built into Chrome/Edge)
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition;
+        let isRecording = false;
+
+        const micBtn = document.getElementById('micBtn');
+        const transcriptArea = document.getElementById('transcript');
+        const docOutput = document.getElementById('documentOutput');
+        const statusDiv = document.getElementById('status');
+        const apiKeyInput = document.getElementById('apiKey');
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+
+            recognition.onresult = (event) => {
+                let interimTranscript = '';
+                let finalTranscript = '';
+
+                for (let i = event.resultIndex; i < event.results.length; ++i) {
+                    if (event.results[i].isFinal) {
+                        finalTranscript += event.results[i][0].transcript + ' ';
+                    } else {
+                        interimTranscript += event.results[i][0].transcript;
+                    }
+                }
+                transcriptArea.value = finalTranscript + interimTranscript;
+            };
+
+            recognition.onerror = (event) => {
+                statusDiv.innerText = "Error occurred in recognition: " + event.error;
+            };
+
+            recognition.onend = () => {
+                if (isRecording) {
+                    // Automatically restart if it times out but user didn't hit stop
+                    recognition.start();
+                } else {
+                    statusDiv.innerText = "Processing brain dump with Gemini...";
+                    processWithGemini(transcriptArea.value);
+                }
+            };
+        } else {
+            statusDiv.innerText = "Speech recognition not supported in this browser. Please use Chrome.";
+            micBtn.disabled = true;
+        }
+
+        // Toggle Microphone
+        micBtn.addEventListener('click', () => {
+            if (!apiKeyInput.value) {
+                alert("Please enter a Gemini API Key first!");
+                return;
+            }
+
+            if (isRecording) {
+                isRecording = false;
+                recognition.stop();
+                micBtn.innerText = "Start Brain Dump";
+                micBtn.classList.remove('recording');
+            } else {
+                isRecording = true;
+                transcriptArea.value = '';
+                docOutput.innerHTML = '<span style="color:#aaa;">Waiting for you to finish speaking...</span>';
+                recognition.start();
+                micBtn.innerText = "Stop & Format";
+                micBtn.classList.add('recording');
+                statusDiv.innerText = "Listening... Speak your mind freely.";
+            }
+        });
+
+        // Call Gemini API to clean up the transcript
+        async function processWithGemini(rawText) {
+            if (!rawText.trim()) {
+                statusDiv.innerText = "No speech detected.";
+                return;
+            }
+
+            const apiKey = apiKeyInput.value;
+            // Using the fast Gemini Flash model
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+            const prompt = `You are an assistant mimicking Google Docs Live. The following text is a raw, conversational "brain dump" spoken by a user. Clean it up, fix grammatical mistakes, structure it logically with headers, bullet points, or bold text where appropriate, and turn it into a beautiful, ready-to-read document. Output ONLY the clean HTML body content (do not wrap in markdown \`\`\`html blocks). Raw text: "${rawText}"`;
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }]
+                    })
+                });
+
+                const data = await response.json();
+                const formattedText = data.candidates[0].content.parts[0].text;
+                
+                docOutput.innerHTML = formattedText;
+                statusDiv.innerText = "Document successfully styled!";
+            } catch (error) {
+                console.error(error);
+                statusDiv.innerText = "Error communicating with Gemini API.";
+                docOutput.innerText = "Failed to process text.";
+            }
+        }
+    </script>
+</body>
+</html>
